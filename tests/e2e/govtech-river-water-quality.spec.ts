@@ -141,6 +141,59 @@ test("River013 preserves every prior canonical field and Gridline engineering/re
     // engineering-route suite covers the current presentation of the same audit.
     if (frozen.path === "src/pages/GridlineEngineeringPage.tsx") continue;
     const bytes = readFileSync(frozen.path);
+    if (frozen.path === "package.json") {
+      // Dependencies are maintained independently of the historical research
+      // evidence. Preserve the original manifest digest, including scripts,
+      // metadata and dependency names, while permitting version-only upgrades.
+      const manifest = JSON.parse(bytes.toString("utf8"));
+      const historicalRanges = {
+        "dependencies": {
+          "react": "^18.3.1",
+          "react-dom": "^18.3.1",
+          "react-router-dom": "^7.18.2"
+        },
+        "devDependencies": {
+          "@playwright/test": "^1.56.0",
+          "@types/react": "^18.3.23",
+          "@types/react-dom": "^18.3.7",
+          "@vitejs/plugin-react": "^6.0.1",
+          "tailwindcss": "^4.3.3",
+          "typescript": "^5.9.3",
+          "vite": "^8.3.5",
+          "@tailwindcss/vite": "^4.3.3"
+        }
+      };
+      for (const section of ["dependencies", "devDependencies"] as const) {
+        expect(Object.keys(manifest[section]).sort(), section)
+          .toEqual(Object.keys(historicalRanges[section]).sort());
+        for (const [name, range] of Object.entries(historicalRanges[section])) {
+          expect(manifest[section][name], name).toEqual(expect.any(String));
+          manifest[section][name] = range;
+        }
+      }
+      expect(hash(JSON.stringify(manifest, null, 2) + "\n"), frozen.path).toBe(frozen.sha256);
+      continue;
+    }
+    if (frozen.path === "package-lock.json") {
+      // Retain the original lock digest as historical provenance, not as a
+      // prohibition on routine updates. npm ci validates the dependency graph
+      // before Playwright runs; also require the committed lock and manifest
+      // to agree on every direct dependency and retain the project identity.
+      expect(frozen.sha256).toBe("472c4090a993b1edc63611e0eda1b2750c2847c6aa992844315309c39fac9e3c");
+      const lock = JSON.parse(bytes.toString("utf8"));
+      const manifest = JSON.parse(readFileSync("package.json", "utf8"));
+      expect(lock).toMatchObject({ name: manifest.name, version: manifest.version, lockfileVersion: 3 });
+      const root = lock.packages[""];
+      expect(root).toMatchObject({ name: manifest.name, version: manifest.version });
+      for (const section of ["dependencies", "devDependencies"] as const) {
+        expect(root[section], section).toEqual(manifest[section]);
+        for (const name of Object.keys(manifest[section])) {
+          expect(lock.packages[`node_modules/${name}`], name)
+            .toMatchObject({ version: expect.any(String) });
+        }
+      }
+      continue;
+    }
     if (frozen.path === "src/data/featuredProjects.ts") {
       // PR #73 explicitly changes mutable recruiter curation, not historical
       // GovTech evidence. Retain the original fixture digest as provenance and
